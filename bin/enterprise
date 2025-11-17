@@ -1,0 +1,65 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../src/autoload.php';
+
+use BlackCat\Enterprise\Config\EnterpriseConfig;
+
+$configPath = $argv[1] ?? getenv('BLACKCAT_ENTERPRISE_CONFIG') ?? __DIR__ . '/../config/example.enterprise.php';
+$command = $argv[2] ?? 'bundle:list';
+$args = array_slice($argv, 3);
+
+$config = EnterpriseConfig::fromFile($configPath);
+
+try {
+    match ($command) {
+        'bundle:list' => cmd_bundle_list($config),
+        'bundle:show' => cmd_bundle_show($config, $args[0] ?? null),
+        default => usage("Unknown command {$command}"),
+    };
+} catch (Throwable $e) {
+    fwrite(STDERR, "[enterprise] {$e->getMessage()}\n");
+    exit(1);
+}
+
+function usage(string $message = ''): never
+{
+    if ($message !== '') {
+        fwrite(STDERR, $message . PHP_EOL);
+    }
+
+    fwrite(STDERR, <<<TXT
+Usage: enterprise <config> bundle:list|bundle:show <id>
+TXT);
+    exit(1);
+}
+
+function cmd_bundle_list(EnterpriseConfig $config): void
+{
+    foreach ($config->bundles() as $bundle) {
+        printf("- %s\t%s\n", $bundle->id(), implode(',', $bundle->features()));
+    }
+}
+
+function cmd_bundle_show(EnterpriseConfig $config, ?string $id): void
+{
+    if ($id === null) {
+        usage('bundle:show <id>');
+    }
+
+    foreach ($config->bundles() as $bundle) {
+        if ($bundle->id() === $id) {
+            echo json_encode([
+                'id' => $bundle->id(),
+                'name' => $bundle->name(),
+                'features' => $bundle->features(),
+                'modules' => $bundle->modules(),
+            ], JSON_PRETTY_PRINT) . PHP_EOL;
+            return;
+        }
+    }
+
+    throw new InvalidArgumentException("Bundle {$id} not found");
+}
